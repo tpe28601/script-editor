@@ -15,7 +15,7 @@ import json
 import os
 import re
 
-CORE_VERSION = '0.2.4'
+CORE_VERSION = '0.3.0'
 
 # ---------------------------------------------------------------- 文字規則
 BLOCK_ID_RE = re.compile(r'^[a-z0-9][a-z0-9._-]{1,47}$')
@@ -210,15 +210,40 @@ ONFAIL = ('stop', 'continue', 'ask')
 
 def validate_project(p, known_ids, known_blocks=None):
     """project -> 錯誤清單（空 = OK）。known_blocks: {id: block} 可給步進提示。"""
-    errs = []
+    return [x['message'] for x in validate_project_detailed(p, known_ids, known_blocks)]
+
+
+def validate_project_detailed(p, known_ids, known_blocks=None):
+    """同 validate_project, 但每筆帶位置: {message, task, step, field}。
+
+    task / step 是從 0 起算的索引（None = 專案層級 / 任務層級）, field='name' 表示專案名稱的問題。
+    前端靠它把問題標在對的任務與步驟上, 不再用名稱字串比對。"""
+    errs, locs = [], []
+
+    def tag(ti=None, si=None, field=None):          # 把還沒標位置的錯誤標上這個位置
+        while len(locs) < len(errs):
+            locs.append({'task': ti, 'step': si, 'field': field})
+
+    errs.extend(_validate_project_body(p, known_ids, known_blocks, tag, errs))
+    tag()
+    return [dict(locs[i], message=m) for i, m in enumerate(errs)]
+
+
+def _validate_project_body(p, known_ids, known_blocks, tag, errs):
+    """validate_project 的本體; 直接 append 到 errs, 用 tag() 標上位置, 回傳空清單。"""
     if not isinstance(p, dict):
-        return ['專案必須是 JSON 物件']
-    if not safe_text(p.get('name', '')):
+        errs.append('專案必須是 JSON 物件')
+        return []
+    if not p.get('name'):
+        errs.append('專案還沒有名稱（儲存時取名）')
+    elif not safe_text(p.get('name', '')):
         errs.append('專案名稱請用 ASCII（不含 ! " % & < > ^ |）')
     elif WIN_RESERVED_RE.match(re.sub(r'[^A-Za-z0-9_-]+', '-', p['name']).strip('-')):
         errs.append('專案名稱（或其匯出檔名）與 Windows 保留名稱衝突（CON/NUL/COMx 等）')
-    if not safe_text(p.get('title', '')):
+    tag(field='name')
+    if p.get('title') and not safe_text(p.get('title')):    # 空白 = 用專案名稱
         errs.append('視窗標題請用 ASCII（不含 ! " % & < > ^ |）')
+    tag(field='title')
     brow = p.get('bundleRoot', 'auto')
     if not isinstance(brow, str) or (brow != 'auto' and not brow):
         errs.append('bundleRoot 必須是 "auto" 或路徑字串')
@@ -232,53 +257,66 @@ def validate_project(p, known_ids, known_blocks=None):
         errs.append('logFile 路徑需為 ASCII 且不含 ! " % & < > ^ |')
     if 'summary' in p and not isinstance(p['summary'], bool):
         errs.append('summary 必須是 true/false')
+    tag()
     errs.extend(_validate_status(p.get('statusSteps'), known_blocks or known_ids))
+    tag(field='status')
     tasks = p.get('tasks')
     if not isinstance(tasks, list) or not tasks:
         errs.append('至少需要一個 Task')
-        return errs
+        return []
+    tag()
     seen_keys = {}
     for ti, t in enumerate(tasks, 1):
-        if not isinstance(t, dict) or not safe_text(t.get('name', '')):
-            errs.append('Task %d: 名稱請用 ASCII（不含 ! " % & < > ^ |）' % ti)
-            continue
-        if t.get('desc') and not SAFE_TEXT_RE.match(t['desc']):
-            errs.append('Task「%s」: desc 需為 ASCII 且不含 ! " %% & < > ^ |' % t['name'])
-        if t.get('group') and (not safe_text(t['group']) or len(t['group']) > 40):
-            errs.append('Task「%s」: 分組標題需為 40 字內的 ASCII（不含 ! " %% & < > ^ |）' % t['name'])
-        key = t.get('key')
-        if key:
-            k = str(key).upper()
-            if not re.match(r'^[B-Z]$', k):
-                errs.append('Task「%s」: 選單按鍵需為單一英文字母 B~Z（數字自動編號；A = Run all）' % t['name'])
-            elif k in seen_keys:
-                errs.append('Task「%s」: 選單按鍵 %s 與「%s」重複' % (t['name'], k, seen_keys[k]))
-            else:
-                seen_keys[k] = t['name']
-        for flag in ('checkTools', 'bundleOptional', 'restarts'):
-            if flag in t and not isinstance(t[flag], bool):
-                errs.append('Task「%s」: %s 必須是 true/false' % (t['name'], flag))
-        files = t.get('requireFiles')
-        if files is not None:
-            if not isinstance(files, list) or len(files) > 30:
-                errs.append('Task「%s」: requireFiles 必須是 30 個以內的路徑清單' % t['name'])
-            else:
-                for f in files:
-                    if not isinstance(f, str) or not f.strip() or not SAFE_TEXT_RE.match(f):
-                        errs.append('Task「%s」: 必要檔案路徑需為 ASCII 且不含 ! " %% & < > ^ |: %s'
-                                    % (t['name'], f))
-        steps = t.get('steps')
-        if not isinstance(steps, list) or not steps:
-            errs.append('Task「%s」: 至少需要一個 step' % t['name'])
-            continue
-        kb = known_blocks if isinstance(known_blocks, dict) else {}
-        if kb and any(('{TOOLS}' in f or '{BUNDLE}' in f) for f in (files or []) if isinstance(f, str)) \
-                and not any((kb.get(s.get('block')) or {}).get('needsBundle') for s in steps if isinstance(s, dict)):
-            errs.append('Task「%s」: 必要檔案用了 {TOOLS}/{BUNDLE}, 但任務裡沒有需要工具包的步驟' % t['name'])
-        for si, s in enumerate(steps, 1):
-            errs.extend(_validate_step(s, known_blocks or known_ids,
-                                       '%s / step %d' % (t['name'], si)))
-    return errs
+        tag()
+        _validate_task(t, ti, seen_keys, known_ids, known_blocks, errs, tag)
+    return []
+
+
+def _validate_task(t, ti, seen_keys, known_ids, known_blocks, errs, tag):
+    """一個任務的檢查; 任務層級的錯誤標 task=ti-1, 步驟的再加 step。"""
+    if not isinstance(t, dict) or not safe_text(t.get('name', '')):
+        errs.append('Task %d: 名稱請用 ASCII（不含 ! " % & < > ^ |）' % ti)
+        tag(ti - 1)
+        return
+    if t.get('desc') and not SAFE_TEXT_RE.match(t['desc']):
+        errs.append('Task「%s」: desc 需為 ASCII 且不含 ! " %% & < > ^ |' % t['name'])
+    if t.get('group') and (not safe_text(t['group']) or len(t['group']) > 40):
+        errs.append('Task「%s」: 分組標題需為 40 字內的 ASCII（不含 ! " %% & < > ^ |）' % t['name'])
+    key = t.get('key')
+    if key:
+        k = str(key).upper()
+        if not re.match(r'^[B-Z]$', k):
+            errs.append('Task「%s」: 選單按鍵需為單一英文字母 B~Z（數字自動編號；A = Run all）' % t['name'])
+        elif k in seen_keys:
+            errs.append('Task「%s」: 選單按鍵 %s 與「%s」重複' % (t['name'], k, seen_keys[k]))
+        else:
+            seen_keys[k] = t['name']
+    for flag in ('checkTools', 'bundleOptional', 'restarts'):
+        if flag in t and not isinstance(t[flag], bool):
+            errs.append('Task「%s」: %s 必須是 true/false' % (t['name'], flag))
+    files = t.get('requireFiles')
+    if files is not None:
+        if not isinstance(files, list) or len(files) > 30:
+            errs.append('Task「%s」: requireFiles 必須是 30 個以內的路徑清單' % t['name'])
+        else:
+            for f in files:
+                if not isinstance(f, str) or not f.strip() or not SAFE_TEXT_RE.match(f):
+                    errs.append('Task「%s」: 必要檔案路徑需為 ASCII 且不含 ! " %% & < > ^ |: %s'
+                                % (t['name'], f))
+    steps = t.get('steps')
+    if not isinstance(steps, list) or not steps:
+        errs.append('Task「%s」: 至少需要一個 step' % t['name'])
+        tag(ti - 1)
+        return
+    kb = known_blocks if isinstance(known_blocks, dict) else {}
+    if kb and any(('{TOOLS}' in f or '{BUNDLE}' in f) for f in (files or []) if isinstance(f, str)) \
+            and not any((kb.get(s.get('block')) or {}).get('needsBundle') for s in steps if isinstance(s, dict)):
+        errs.append('Task「%s」: 必要檔案用了 {TOOLS}/{BUNDLE}, 但任務裡沒有需要工具包的步驟' % t['name'])
+    tag(ti - 1)
+    for si, s in enumerate(steps, 1):
+        errs.extend(_validate_step(s, known_blocks or known_ids,
+                                   '%s / step %d' % (t['name'], si)))
+        tag(ti - 1, si - 1)
 
 
 def _validate_status(steps, known):

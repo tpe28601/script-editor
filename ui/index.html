@@ -3,149 +3,194 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f3f5f9">
 <link rel="icon" href="data:,">
 <title>Script Editor</title>
 <link rel="stylesheet" href="/ui-kit.css">
 <link rel="stylesheet" href="/app.css">
-<!-- 深淺色／強調色：網址 ?theme=&accent=（Hub 嵌入時帶入）> 本機記憶 > 跟隨系統 -->
+<!-- 深淺色／風格：網址 ?theme=&style=（Hub 嵌入時帶入）> 本機記憶 > 預設 -->
 <script src="/tb-theme.js" data-tb-tool></script>
 </head>
 <body class="tb-app">
-<header class="tool-topbar tb-hide-embedded">
-  <div class="tool-topbar__brand"><span class="tb-card__icon"><i data-tb-icon="file-code" data-size="17"></i></span>Script Editor</div>
-  <div class="tb-row tb-row--end tool-topbar__controls">
-    <span class="tb-small tb-muted" id="ver">…</span>
-    <button class="tb-btn tb-btn--icon tb-hidden" id="standalone-update" type="button" hidden></button>
-    <button class="tb-btn tb-btn--icon" id="theme-toggle" type="button" aria-label="切換主題"><i data-tb-icon="sun"></i></button>
-  </div>
-</header>
-
-<div class="se-project-actions tb-theme-toolbar" role="group" aria-label="專案工具列">
-  <div class="se-project-group" role="group" aria-label="開啟專案">
-    <button class="tb-btn" id="btn-new" type="button"><i data-tb-icon="plus"></i>新專案</button>
-    <button class="tb-btn" id="btn-open" type="button"><i data-tb-icon="folder-open"></i>開啟…</button>
-    <button class="tb-btn" id="btn-sample" type="button"><i data-tb-icon="bookmark"></i>載入範例</button>
-  </div>
-  <div class="se-project-group" role="group" aria-label="區塊包">
-    <button class="tb-btn" id="btn-pack-export" type="button" title="把自訂區塊與專案打包成 .sepack.json, 分享給同事">匯出區塊包…</button>
-    <button class="tb-btn" id="btn-pack-import" type="button" title="匯入同事給的 .sepack.json（先預覽）">匯入區塊包…</button>
-  </div>
-  <div class="se-project-group" role="group" aria-label="驗證、儲存與匯出專案">
-    <button class="tb-btn" id="btn-validate" type="button"><i data-tb-icon="check"></i>驗證</button>
-    <button class="tb-btn" id="btn-save" type="button"><i data-tb-icon="save"></i>儲存</button>
-    <button class="tb-btn" id="btn-export-gui" type="button">匯出 GUI .bat</button>
-    <button class="tb-btn tb-btn--primary" id="btn-export" type="button"><i data-tb-icon="download"></i>匯出 .bat</button>
-  </div>
-</div>
-
-<main class="se-main">
-  <div class="se-project-field">
-    <label for="proj-name">專案名稱</label>
-    <input class="tb-input tb-input--mono" id="proj-name" type="text"
-           aria-describedby="proj-name-hint" spellcheck="false">
-    <span class="tb-small tb-muted" id="proj-name-hint">使用 ASCII 字元，名稱會用於匯出檔名。</span>
-    <span class="tb-badge" id="state-badge">新專案</span>
-  </div>
-
-  <div class="se-cols">
-    <!-- ============ 區塊庫 ============ -->
-    <aside class="tb-card se-lib">
-      <div class="tb-card__head">
-        <h2 class="tb-card__title">區塊庫</h2>
-        <span class="tb-card__label">拖到任務, 或點一下加入選取中的任務；自訂區塊可雙擊編輯</span>
+<div class="se-shell" id="shell">
+  <!-- 頁首：專案切換＋問題數＋預覽／儲存／匯出；嵌在 Hub 時藏服務狀態與深淺色 -->
+  <header class="tb-appbar se-appbar">
+    <div class="tb-appbar__brand"><span class="se-logo"><i data-tb-icon="file-code" data-size="16"></i></span><span class="tb-appbar__title">Script Editor</span><span class="tb-appbar__ver" id="ver">0.3.0</span></div>
+    <button type="button" class="se-proj" id="projBtn" title="切換專案、另存、重新命名">
+      <i data-tb-icon="file-text" data-size="15"></i><span class="se-proj__name" id="projName">未命名</span>
+      <span class="tb-badge" id="projState">新專案</span><i data-tb-icon="chevron-down" data-size="14"></i>
+    </button>
+    <div class="tb-appbar__end">
+      <button type="button" class="tb-btn tb-btn--sm se-issues" id="issuesBtn" title="匯出前要修的問題（邊改邊自動檢查）"><i data-tb-icon="triangle-alert"></i><span>檢查中…</span></button>
+      <button type="button" class="tb-btn tb-btn--sm" id="previewBtn" title="看匯出後的主選單與執行流程"><i data-tb-icon="eye"></i>預覽</button>
+      <button type="button" class="tb-btn tb-btn--sm" id="saveBtn" title="儲存（Ctrl+S）"><i data-tb-icon="save"></i>儲存</button>
+      <div class="se-splitbtn">
+        <button type="button" class="tb-btn tb-btn--sm tb-btn--primary" id="exportBtn"><i data-tb-icon="download"></i><span id="exportTxt">匯出 .bat</span></button>
+        <button type="button" class="tb-btn tb-btn--sm tb-btn--primary tb-btn--icon" id="exportMenu" title="選擇匯出格式" aria-label="選擇匯出格式"><i data-tb-icon="chevron-down"></i></button>
       </div>
-      <div class="tb-input-row">
-        <input class="tb-input" id="lib-search" type="search" placeholder="搜尋區塊…">
-        <button class="tb-btn tb-btn--sm" id="btn-add-block" type="button" title="新增自訂區塊">＋自訂</button>
-      </div>
-      <div class="se-liblist" id="lib-list"></div>
+      <button type="button" class="tb-btn tb-btn--ghost tb-btn--icon tb-btn--sm" id="moreMenu" title="區塊包、自訂區塊" aria-label="更多"><i data-tb-icon="ellipsis"></i></button>
+      <button id="standalone-update" class="tb-btn tb-btn--ghost tb-btn--icon tb-hidden tb-hide-embedded" type="button" hidden><i data-tb-icon="download" aria-hidden="true"></i></button>
+      <span class="tb-svc tb-hide-embedded se-svc" id="svc" role="status"><span class="tb-dot" id="svcDot"></span><span id="svcText">連線中…</span></span>
+      <button type="button" class="tb-btn tb-btn--ghost tb-btn--icon tb-hide-embedded" id="modeBtn" title="切換深淺色" aria-label="切換深淺色"><i data-tb-icon="moon"></i></button>
+    </div>
+  </header>
+
+  <main class="se-main" id="main">
+    <!-- ================= 區塊庫 ================= -->
+    <aside class="tb-card se-lib" id="lib" aria-label="區塊庫">
+      <div class="se-head"><h2 class="tb-card__title">區塊庫</h2><span class="tb-muted tb-small" id="libCount"></span><span class="tb-spacer"></span>
+        <button type="button" class="tb-btn tb-btn--sm" id="newBlock" title="新增自訂區塊"><i data-tb-icon="plus"></i>自訂</button>
+        <button type="button" class="tb-btn tb-btn--ghost tb-btn--icon tb-btn--sm se-drawer-x" data-close-drawer title="關閉" aria-label="關閉"><i data-tb-icon="x"></i></button></div>
+      <input class="tb-input" id="libQ" type="search" placeholder="搜尋名稱、說明或 id…" aria-label="搜尋區塊">
+      <div id="libChips" class="se-libchips"></div>
+      <div class="se-liblist" id="libList"></div>
+      <div class="se-hint"><i data-tb-icon="info" data-size="13"></i>拖到右邊的任務，或按 ＋ 加到選取的任務</div>
     </aside>
 
-    <!-- ============ 任務（Task）清單 ============ -->
-    <section class="tb-card se-mid">
-      <div class="tb-card__head">
-        <h2 class="tb-card__title">任務（匯出腳本的主選單）</h2>
-        <button class="tb-btn tb-btn--sm" id="btn-add-task" type="button">＋新增任務</button>
-      </div>
-      <div id="task-list" class="se-tasklist"></div>
+    <!-- ================= 任務 ================= -->
+    <section class="se-tasks" id="tasksCol" aria-label="任務">
+      <button type="button" class="tb-card se-projcard" id="projCard" title="專案設定">
+        <div class="se-projcard__main"><div class="se-projcard__title" id="pcTitle"></div>
+          <div class="se-projcard__meta" id="pcMeta"></div></div>
+        <span class="tb-btn tb-btn--ghost tb-btn--sm"><i data-tb-icon="settings"></i>專案設定</span>
+      </button>
+      <div class="se-taskbar"><h2 class="tb-section-title">任務</h2><span class="tb-muted tb-small" id="taskCount"></span><span class="tb-spacer"></span>
+        <button type="button" class="tb-btn tb-btn--ghost tb-btn--sm se-libtoggle" id="libToggle"><i data-tb-icon="package"></i>區塊庫</button>
+        <button type="button" class="tb-btn tb-btn--ghost tb-btn--sm" id="foldAll"><i data-tb-icon="chevron-up"></i>全部收合</button></div>
+      <div class="se-tasklist" id="taskList"></div>
+      <button type="button" class="se-addtask" id="addTask"><i data-tb-icon="plus"></i>新增任務（主選單多一項）</button>
     </section>
 
-    <!-- ============ 內容面板 ============ -->
-    <aside class="tb-card se-insp">
-      <div class="tb-card__head"><h2 class="tb-card__title" id="insp-title">專案設定</h2></div>
-      <div id="insp-body" class="se-insp-body"></div>
+    <!-- ================= 細節 ================= -->
+    <aside class="tb-card se-insp" id="insp" aria-label="細節設定">
+      <div class="se-crumb" id="crumb"></div>
+      <div class="se-inspbody" id="inspBody"></div>
     </aside>
-  </div>
-</main>
-
-<!-- ============ 開啟專案 / 內建範例 彈窗（共用, 標題由 JS 設） ============ -->
-<div class="se-mask tb-theme-backdrop hidden" id="open-mask">
-  <div class="se-modal tb-theme-dialog se-project-picker" role="dialog" aria-modal="true" aria-labelledby="open-title">
-    <div class="se-modal__head">
-      <span id="open-title">開啟專案</span>
-      <button class="tb-btn tb-btn--icon" id="open-close" type="button" aria-label="關閉"><i data-tb-icon="x"></i></button>
-    </div>
-    <div class="se-modal__body"><div id="open-list" class="se-picker-content"></div></div>
-  </div>
+  </main>
+  <div class="se-scrim" id="scrim"></div>
 </div>
 
-<!-- ============ 自訂區塊編輯彈窗 ============ -->
-<div class="se-mask tb-theme-backdrop hidden" id="blk-mask">
-  <div class="se-modal tb-theme-dialog" style="width:720px">
-    <div class="se-modal__head">
-      <span id="blk-title">新增自訂區塊</span>
-      <button class="tb-btn tb-btn--sm tb-btn--ghost" id="blk-close" type="button">✕</button>
-    </div>
-    <div class="se-modal__body">
-      <div class="se-fgrid">
-        <label>id（小寫英數字）<input class="tb-input tb-input--mono" id="blk-id" spellcheck="false"></label>
-        <label>名稱（ASCII, 會進匯出腳本）<input class="tb-input" id="blk-name"></label>
-        <label>分類<input class="tb-input" id="blk-cat" value="自訂"></label>
-        <label class="se-fspan">說明（可中文, UI 顯示用）<input class="tb-input" id="blk-desc"></label>
-      </div>
-      <label class="se-flabel">指令（單行；可用 {TOOLS} {BUNDLE} 與 ${參數名}）
-        <textarea class="tb-input se-ta" id="blk-cmd" rows="2" spellcheck="false"></textarea></label>
-      <label class="se-flabel">執行時顯示的短指令（選填；空白 = 由指令自動產生，例如 Tool64W.exe ${ARGS}）
-        <input class="tb-input tb-input--mono" id="blk-display" spellcheck="false" maxlength="120"></label>
-      <label class="se-flabel">或 raw 批次行（每行一條；進階, 與指令二擇一；可用 {LBL} {TASK}）
-        <textarea class="tb-input se-ta" id="blk-raw" rows="4" spellcheck="false"></textarea></label>
-      <div class="se-fgrid">
-        <label>可接受 rc（逗號分隔）<input class="tb-input tb-input--mono" id="blk-rc" value="0"></label>
-        <label class="tb-check" style="align-self:end"><input type="checkbox" id="blk-bundle"> 需要工具包（{TOOLS}）</label>
-        <label class="tb-check" style="align-self:end"><input type="checkbox" id="blk-restarts"> 會重開機（GUI 按鈕標 Restarts）</label>
-      </div>
-      <div class="se-subhead">參數</div>
-      <div id="blk-params"></div>
-      <button class="tb-btn tb-btn--sm" id="blk-add-param" type="button">＋參數</button>
-    </div>
-    <div class="se-modal__foot">
-      <span class="tb-small tb-danger hidden" id="blk-err" style="margin-right:auto"></span>
-      <button class="tb-btn tb-btn--primary" id="blk-save" type="button">儲存區塊</button>
+<!-- ================= 開啟專案 ================= -->
+<dialog class="tb-dialog tb-dialog--md" id="openDlg">
+  <div class="tb-dialog__head"><span class="tb-dialog__title">開啟專案</span><button type="button" class="tb-dialog__close" data-tb-close aria-label="關閉"><i data-tb-icon="x"></i></button></div>
+  <div class="tb-dialog__content tb-stack">
+    <div class="tb-tabs tb-tabs--line" id="openTabs" role="tablist"><button type="button" class="tb-tab" data-tab="op-mine">我的專案<span class="se-tabn" id="mineN">0</span></button><button type="button" class="tb-tab" data-tab="op-samples">內建範例<span class="se-tabn" id="sampleN">0</span></button></div>
+    <div id="op-mine"><input class="tb-input" type="search" id="mineQ" placeholder="搜尋專案…" aria-label="搜尋專案"><div class="tb-list se-openlist" id="mineList"></div></div>
+    <div id="op-samples" hidden><div class="tb-callout"><i data-tb-icon="info"></i><div>範例會開成「未命名」的新專案，儲存時再取名字，不會改到範例本身。</div></div><div class="tb-list se-openlist" id="sampleList"></div></div>
+  </div>
+  <div class="tb-dialog__foot"><span class="tb-muted tb-small">專案存在 %LOCALAPPDATA%\DevToolbox\script-editor\projects</span><span class="tb-spacer"></span><button type="button" class="tb-btn" data-tb-close>關閉</button></div>
+</dialog>
+
+<!-- ================= 儲存／另存／重新命名 ================= -->
+<dialog class="tb-dialog tb-dialog--sm" id="saveDlg">
+  <div class="tb-dialog__head"><span class="tb-dialog__title" id="saveTitle">儲存專案</span><button type="button" class="tb-dialog__close" data-tb-close aria-label="關閉"><i data-tb-icon="x"></i></button></div>
+  <div class="tb-dialog__content tb-stack">
+    <label class="tb-field"><span class="tb-field__label">專案名稱（也是匯出檔名）</span><input class="tb-input tb-input--mono" id="saveName" spellcheck="false" autocomplete="off">
+      <span class="tb-field__hint">英數字、空白、- 與 _；檔名會存成 <b class="tb-mono" id="saveFile">?.json</b></span></label>
+    <div class="tb-callout tb-callout--warn" id="saveWarn" hidden><i data-tb-icon="triangle-alert"></i><div id="saveWarnTxt"></div></div>
+    <div class="tb-callout tb-callout--danger" id="saveErr" hidden><i data-tb-icon="circle-x"></i><div id="saveErrTxt"></div></div>
+  </div>
+  <div class="tb-dialog__foot"><span class="tb-spacer"></span><button type="button" class="tb-btn" data-tb-close>取消</button><button type="button" class="tb-btn tb-btn--danger" id="saveOver" hidden>覆蓋</button><button type="button" class="tb-btn tb-btn--primary" id="saveGo" disabled>儲存</button></div>
+</dialog>
+
+<!-- ================= 問題清單 ================= -->
+<dialog class="tb-dialog tb-dialog--md" id="issuesDlg">
+  <div class="tb-dialog__head"><span class="tb-dialog__title">匯出前要修的問題</span><button type="button" class="tb-dialog__close" data-tb-close aria-label="關閉"><i data-tb-icon="x"></i></button></div>
+  <div class="tb-dialog__content tb-stack">
+    <div class="tb-muted tb-small">邊改邊自動檢查。有問題也可以先儲存，只有匯出需要全部修好。</div>
+    <div class="tb-list" id="issueList"></div>
+  </div>
+  <div class="tb-dialog__foot"><span class="tb-spacer"></span><button type="button" class="tb-btn" data-tb-close>關閉</button></div>
+</dialog>
+
+<!-- ================= 預覽 ================= -->
+<dialog class="tb-dialog tb-dialog--xl se-pvdlg" id="pvDlg">
+  <div class="tb-dialog__head"><span class="tb-dialog__title">預覽匯出結果</span>
+    <div class="tb-seg se-pvseg" id="pvSeg" role="group" aria-label="匯出格式"><button type="button" class="tb-seg__btn" data-v="bat" aria-pressed="true">選單版 .bat</button><button type="button" class="tb-seg__btn" data-v="gui" aria-pressed="false">視窗版 GUI .bat</button></div>
+    <button type="button" class="tb-dialog__close" data-tb-close aria-label="關閉"><i data-tb-icon="x"></i></button></div>
+  <div class="tb-dialog__content se-pvbody">
+    <div class="se-pvleft"><div class="se-console" id="pvConsole"></div><div class="se-gui" id="pvGui" hidden></div></div>
+    <div class="se-pvright">
+      <div class="se-head"><h3 class="tb-section-title">執行流程</h3><span class="tb-spacer"></span><select class="tb-select se-sm" id="pvTask" aria-label="選擇任務"></select></div>
+      <ol class="se-flow" id="pvFlow"></ol>
+      <div class="tb-muted tb-small">流程依目前設定模擬；狀態列與指令輸出要在 Windows 上執行才看得到。</div>
     </div>
   </div>
-</div>
+  <div class="tb-dialog__foot"><span class="tb-muted tb-small" id="pvFoot"></span><span class="tb-spacer"></span><button type="button" class="tb-btn" data-tb-close>關閉</button><button type="button" class="tb-btn tb-btn--primary" id="pvExport"><i data-tb-icon="download"></i>匯出這個版本</button></div>
+</dialog>
 
-<!-- ============ 區塊包 匯出 / 匯入 彈窗（共用, 內容由 JS 產生） ============ -->
-<div class="se-mask tb-theme-backdrop hidden" id="pack-mask">
-  <div class="se-modal tb-theme-dialog" style="width:760px">
-    <div class="se-modal__head">
-      <span id="pack-title">區塊包</span>
-      <button class="tb-btn tb-btn--sm tb-btn--ghost" id="pack-close" type="button">✕</button>
+<!-- ================= 自訂區塊 ================= -->
+<dialog class="tb-dialog tb-dialog--lg" id="blkDlg">
+  <div class="tb-dialog__head"><span class="tb-dialog__title" id="blkTitle">新增自訂區塊</span><button type="button" class="tb-dialog__close" data-tb-close aria-label="關閉"><i data-tb-icon="x"></i></button></div>
+  <div class="tb-dialog__content se-blk">
+    <div class="se-fgrid">
+      <label class="tb-field"><span class="tb-field__label">名稱（會印在腳本上，ASCII）</span><input class="tb-input" id="bName" autocomplete="off"></label>
+      <label class="tb-field"><span class="tb-field__label">id（小寫英數字 . _ -，建立後不能改）</span><input class="tb-input tb-input--mono" id="bId" spellcheck="false" autocomplete="off" placeholder="my.tool"></label>
+      <label class="tb-field"><span class="tb-field__label">分類</span><input class="tb-input" id="bCat" list="catList" autocomplete="off"><datalist id="catList"></datalist></label>
+      <label class="tb-field"><span class="tb-field__label">說明（只顯示在編輯器，可中文）</span><input class="tb-input" id="bDesc" autocomplete="off"></label>
     </div>
-    <div class="se-modal__body" id="pack-body"></div>
-    <div class="se-modal__foot">
-      <span class="tb-small tb-danger hidden" id="pack-err" style="margin-right:auto"></span>
-      <button class="tb-btn tb-btn--primary" id="pack-go" type="button">確定</button>
+    <div class="tb-seg" id="bKind" role="group" aria-label="區塊類型"><button type="button" class="tb-seg__btn" data-v="cmd" aria-pressed="true">單行指令</button><button type="button" class="tb-seg__btn" data-v="raw" aria-pressed="false">批次行（進階）</button></div>
+    <label class="tb-field" id="bCmdWrap"><span class="tb-field__label">指令　<span class="tb-muted">可用 {TOOLS}、{BUNDLE}、${參數名}</span></span>
+      <textarea class="tb-input tb-input--mono se-ta" id="bCmd" rows="2" spellcheck="false"></textarea></label>
+    <label class="tb-field" id="bRawWrap" hidden><span class="tb-field__label">批次行（每行一條，原樣放進 .bat，不檢查結束碼）</span>
+      <textarea class="tb-input tb-input--mono se-ta" id="bRaw" rows="5" spellcheck="false"></textarea></label>
+    <div class="se-cmdpv" id="bShowRow"><span class="tb-muted tb-small">執行時畫面會顯示</span><code id="bShow"></code><input class="tb-input tb-input--mono" id="bDisplay" hidden placeholder="自訂顯示文字（空白＝自動）" spellcheck="false"><button type="button" class="tb-btn tb-btn--ghost tb-btn--sm" id="bShowEdit">自訂顯示文字</button></div>
+    <div class="se-head"><h3 class="tb-section-title">參數</h3><span class="tb-spacer"></span><button type="button" class="tb-btn tb-btn--sm" id="bAddP"><i data-tb-icon="plus"></i>參數</button></div>
+    <div class="tb-table-wrap"><table class="tb-table se-ptable"><thead><tr><th>名稱</th><th>提示文字</th><th>方式</th><th>預設／固定值</th><th>格式檢查（regex）</th><th>大寫</th><th>長度</th><th></th></tr></thead>
+      <tbody id="bParams"></tbody></table></div>
+    <div class="se-fgrid se-fgrid--3">
+      <label class="tb-field"><span class="tb-field__label">可接受的結束碼</span><input class="tb-input tb-input--mono" id="bRc" value="0"></label>
+      <label class="tb-check se-chk"><input type="checkbox" id="bBundle"> 需要工具包（{TOOLS}）</label>
+      <label class="tb-check se-chk"><input type="checkbox" id="bRestarts"> 會重開機</label>
     </div>
+    <div class="tb-muted tb-small" id="bUsage"></div>
+    <div class="tb-callout tb-callout--danger" id="bErr" hidden><i data-tb-icon="circle-x"></i><div id="bErrTxt"></div></div>
   </div>
-</div>
-<input type="file" id="pack-file" accept=".json,.sepack.json" class="hidden">
+  <div class="tb-dialog__foot"><button type="button" class="tb-btn tb-btn--ghost tb-btn--danger" id="bDel"><i data-tb-icon="trash-2"></i>刪除區塊</button><span class="tb-spacer"></span><button type="button" class="tb-btn" data-tb-close>取消</button><button type="button" class="tb-btn tb-btn--primary" id="bSave"><i data-tb-icon="check"></i>儲存區塊</button></div>
+</dialog>
 
-<div class="tb-toast-area"><div class="tb-toast hidden" id="toast" role="status"></div></div>
+<!-- ================= 匯入區塊包 ================= -->
+<dialog class="tb-dialog tb-dialog--lg" id="impDlg">
+  <div class="tb-dialog__head"><span class="tb-dialog__title">匯入區塊包</span><button type="button" class="tb-dialog__close" data-tb-close aria-label="關閉"><i data-tb-icon="x"></i></button></div>
+  <div class="tb-dialog__content tb-stack">
+    <div class="tb-drop se-drop" id="impDrop"><i data-tb-icon="upload" data-size="26"></i><div class="tb-drop__title">把 .sepack.json 拖進來，或點一下選檔</div><div class="tb-drop__hint">上限 5 MB；匯入前會先列出每一項，名稱重複的由你決定</div></div>
+    <div id="impPreview" class="tb-stack" hidden>
+      <div class="se-impmeta" id="impMeta"></div>
+      <div class="se-head" id="impAllRow"><span class="tb-small">名稱重複的全部：</span><button type="button" class="tb-btn tb-btn--ghost tb-btn--sm" data-all="overwrite">覆蓋</button><button type="button" class="tb-btn tb-btn--ghost tb-btn--sm" data-all="rename">改名</button><button type="button" class="tb-btn tb-btn--ghost tb-btn--sm" data-all="skip">略過</button></div>
+      <div class="tb-table-wrap se-imptable"><table class="tb-table"><thead><tr><th>類型</th><th>名稱</th><th>狀態</th><th>處理方式</th></tr></thead><tbody id="impBody"></tbody></table></div>
+      <div class="tb-small se-warnlist" id="impWarn"></div>
+      <div class="tb-muted tb-small">覆蓋前會備份到資料夾的 backups\（保留最近 10 份）。內建區塊不能覆蓋，只能改名或略過；區塊改名時，包裡專案的引用會一起改。</div>
+    </div>
+    <div class="tb-callout tb-callout--danger" id="impErr" hidden><i data-tb-icon="circle-x"></i><div id="impErrTxt"></div></div>
+  </div>
+  <div class="tb-dialog__foot"><span class="tb-spacer"></span><button type="button" class="tb-btn" data-tb-close>取消</button><button type="button" class="tb-btn tb-btn--primary" id="impGo" disabled>匯入</button></div>
+</dialog>
+
+<!-- ================= 匯出區塊包 ================= -->
+<dialog class="tb-dialog tb-dialog--md" id="expDlg">
+  <div class="tb-dialog__head"><span class="tb-dialog__title">匯出區塊包</span><button type="button" class="tb-dialog__close" data-tb-close aria-label="關閉"><i data-tb-icon="x"></i></button></div>
+  <div class="tb-dialog__content tb-stack">
+    <div class="se-fgrid"><label class="tb-field"><span class="tb-field__label">包名稱（檔名）</span><input class="tb-input tb-input--mono" id="expName" spellcheck="false" autocomplete="off"></label>
+      <label class="tb-field"><span class="tb-field__label">說明（選填）</span><input class="tb-input" id="expDesc" placeholder="同事匯入時會看到" autocomplete="off"></label></div>
+    <div class="tb-muted tb-small">只打包自訂區塊與已儲存的專案；內建區塊隨工具發佈。勾專案會自動勾它用到的自訂區塊。</div>
+    <h3 class="tb-section-title">專案</h3>
+    <div class="tb-list se-explist" id="expProj"></div>
+    <div class="se-head"><h3 class="tb-section-title">自訂區塊</h3><span class="tb-muted tb-small" id="expCount"></span><span class="tb-spacer"></span><button type="button" class="tb-btn tb-btn--ghost tb-btn--sm" id="expAll">全選</button></div>
+    <div class="tb-list se-explist" id="expBlk"></div>
+    <div class="tb-callout tb-callout--danger" id="expErr" hidden><i data-tb-icon="circle-x"></i><div id="expErrTxt"></div></div>
+  </div>
+  <div class="tb-dialog__foot"><span class="tb-spacer"></span><button type="button" class="tb-btn" data-tb-close>取消</button><button type="button" class="tb-btn tb-btn--primary" id="expGo"><i data-tb-icon="download"></i><span id="expGoTxt">匯出</span></button></div>
+</dialog>
+
+<!-- ================= 還沒儲存 ================= -->
+<dialog class="tb-dialog tb-dialog--sm" id="unsavedDlg">
+  <div class="tb-dialog__head"><span class="tb-dialog__title" id="unsavedTitle">還沒儲存</span></div>
+  <div class="tb-dialog__content"><p class="tb-dialog__msg" id="unsavedMsg"></p></div>
+  <div class="tb-dialog__foot"><button type="button" class="tb-btn tb-btn--ghost" value="drop" data-tb-close>不儲存</button><span class="tb-spacer"></span><button type="button" class="tb-btn" data-tb-close>取消</button><button type="button" class="tb-btn tb-btn--primary" value="save" data-tb-accept>儲存</button></div>
+</dialog>
 
 <script src="/tb-icons.js"></script>
-<script src="/tb-standalone-update.js"></script>
+<script src="/tb-kit.js"></script>
 <script src="/app.js"></script>
+<script src="/tb-standalone-update.js" defer></script>
 </body>
 </html>

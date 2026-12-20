@@ -9,7 +9,7 @@
 * 匯入先預覽: 每個項目是「新增」或「名稱重複」; 重複的要選 overwrite / rename / skip。
   - 內建區塊的 id 不能覆蓋（只能改名或略過）。
   - 區塊改名（id 加 -2）時, 包內專案引用它的步驟一併改成新 id。
-  - 覆蓋前把原檔備份到 <dataDir>/backups/pack-import-<時間>/。
+  - 覆蓋前把原檔備份到 <dataDir>/backups/pack-import-<時間>[-N]/，只留最新 10 份。
 """
 
 import copy
@@ -298,8 +298,7 @@ def apply(data_dir, pack, builtin_blocks, decisions=None, default=None, dry_run=
             raise PackError('還有名稱重複的項目沒有選擇處理方式: %s' % ', '.join(result['unresolved']))
         return result
 
-    stamp = time.strftime('%Y%m%d-%H%M%S')
-    backup = os.path.join(data_dir, 'backups', 'pack-import-' + stamp)
+    backup = None
     for it in result['items']:
         if it['action'] not in ('create', 'overwrite', 'rename'):
             continue
@@ -314,9 +313,53 @@ def apply(data_dir, pack, builtin_blocks, decisions=None, default=None, dry_run=
             fp = project_path(data_dir, it['target'])
             sub = 'projects'
         if os.path.exists(fp):
+            if backup is None:
+                backup = _new_backup_dir(data_dir)
             os.makedirs(os.path.join(backup, sub), exist_ok=True)
             shutil.copy2(fp, os.path.join(backup, sub, os.path.basename(fp)))
             result['backups'] = backup
         _write(fp, obj)
         result['written'].append({'kind': it['kind'], 'name': it['target']})
+    if backup:
+        result['pruned'] = prune_backups(data_dir)
     return result
+
+
+BACKUP_KEEP = 10
+
+
+def _new_backup_dir(data_dir):
+    """同一秒匯入兩次也不會共用資料夾：名稱重複就加 -2、-3…，用 mkdir 搶位置。"""
+    root = os.path.join(data_dir, 'backups')
+    os.makedirs(root, exist_ok=True)
+    base = 'pack-import-' + time.strftime('%Y%m%d-%H%M%S')
+    n = 1
+    while True:
+        cand = os.path.join(root, base if n == 1 else '%s-%d' % (base, n))
+        try:
+            os.mkdir(cand)
+            return cand
+        except FileExistsError:
+            n += 1
+
+
+def prune_backups(data_dir, keep=BACKUP_KEEP):
+    """只留最新 keep 份 pack-import-* 備份，回傳刪掉的資料夾名稱。"""
+    root = os.path.join(data_dir, 'backups')
+    try:
+        names = [n for n in os.listdir(root)
+                 if n.startswith('pack-import-') and os.path.isdir(os.path.join(root, n))]
+    except OSError:
+        return []
+    def key(n):
+        m = re.match(r'pack-import-(\d{8}-\d{6})(?:-(\d+))?$', n)
+        return (m.group(1), int(m.group(2) or 1)) if m else ('', 0)
+    names.sort(key=key, reverse=True)
+    removed = []
+    for n in names[keep:]:
+        try:
+            shutil.rmtree(os.path.join(root, n))
+            removed.append(n)
+        except OSError:
+            pass
+    return removed

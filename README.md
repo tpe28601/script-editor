@@ -8,7 +8,7 @@
 
 ## 功能
 
-- 從區塊庫拖區塊到任務，設定參數、可接受的 exit code 和失敗時的處理。
+- 從區塊庫拖區塊到任務，設定參數、可接受的 exit code 和失敗時的處理。邊改邊自動檢查，匯出前可以預覽主選單和執行流程。
 - 匯出選單版 `.bat`，或有按鈕和彩色輸出的視窗版 `.bat`。匯出的檔案只用 Windows 內建的 cmd 和 PowerShell。
 - 步驟需要外部工具時，自動在桌面或腳本旁尋找工具包。
 - 自訂區塊和專案可以打包成 `.sepack.json` 分享。
@@ -26,9 +26,9 @@
 ## 快速開始
 
 1. 執行 `Run-Script-Editor.bat`，瀏覽器會開啟網頁（預設 port 8785）。
-2. 按「載入範例」，選「Windows Quick Tool」，把假的工具路徑換成自己的。
-3. 填專案名稱（ASCII）並儲存，按「驗證」。
-4. 按「匯出 .bat」或「匯出 GUI .bat」。
+2. 點頁首的專案名稱 →「從範例開始…」→「Windows Quick Tool」，把假的工具路徑換成自己的。
+3. 按「儲存」（`Ctrl+S`），第一次儲存時取名字（ASCII）。還沒做完也可以先存。
+4. 頁首顯示「可以匯出」後按「匯出」，選選單版、視窗版或兩種都要。
 
 ## 文件
 
@@ -37,7 +37,7 @@
 
 ## 資料存放位置
 
-`%LOCALAPPDATA%\DevToolbox\script-editor\`，包含專案、自訂區塊和匯入時的備份。可以用環境變數 `DEVTOOLBOX_DATA` 或 `--data-dir` 換位置。
+`%LOCALAPPDATA%\DevToolbox\script-editor\`，包含專案、自訂區塊和匯入時的備份（保留最近 10 份）。可以用環境變數 `DEVTOOLBOX_DATA` 或 `--data-dir` 換位置。
 
 ## 開發與測試
 

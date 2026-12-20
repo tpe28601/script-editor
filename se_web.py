@@ -47,16 +47,19 @@ import se_core                                        # noqa: E402
 import se_pack                                        # noqa: E402
 from standalone_update import handle_update           # noqa: E402
 
-VERSION = '0.2.4'
+VERSION = '0.3.0'
 TOOL_ID = 'script-editor'
 DEFAULT_PORT = 8785
 MAX_PORT_SCAN = 20
 MAX_BODY = 1 * 1024 * 1024
+PACK_MAX_BODY = 8 * 1024 * 1024          # 區塊包匯入（檔案上限 5 MB，包成 JSON 會再脹約 1.4 倍）
+CLOSE_DRAIN_SEC = 0.5                      # 關連線前最多等用戶端這麼久（通常立刻結束）
+PACK_PATHS = ('/api/pack/preview', '/api/pack/import')
 HERE = os.path.dirname(os.path.abspath(__file__))
 UI_DIR = os.path.join(HERE, 'ui')
 UI_FILES = {'/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js',
             '/app.css': 'app.css', '/ui-kit.css': 'ui-kit.css',
-            '/tb-theme.js': 'tb-theme.js', '/tb-icons.js': 'tb-icons.js',
+            '/tb-theme.js': 'tb-theme.js', '/tb-icons.js': 'tb-icons.js', '/tb-kit.js': 'tb-kit.js',
             '/tb-standalone-update.js': 'tb-standalone-update.js'}
 CSP_PAGE = ("default-src 'self'; script-src 'self'; "
             "img-src 'self' data:; connect-src 'self'; ")
@@ -89,12 +92,37 @@ def blocks_by_id():
     return {b['id']: b for b in presets + custom}
 
 
+def project_slug(name):
+    return re.sub(r'[^A-Za-z0-9_-]+', '-', str(name or '')).strip('-')
+
+
 def project_file(name):
     """專案名 -> 檔路徑（slug 化, 不允許穿越資料夾）。"""
-    slug = re.sub(r'[^A-Za-z0-9_-]+', '-', name).strip('-')
+    slug = project_slug(name)
     if not slug:
-        raise ValueError('專案名稱不合法')
+        raise ValueError('專案名稱不合法（請用英數字）')
     return os.path.join(DATA_DIR, 'projects', slug + '.json')
+
+
+def basic_project_errors(p):
+    """儲存前的最低檢查: 名稱可當檔名、結構是物件/清單。其餘問題留給驗證（不擋儲存）。"""
+    if not isinstance(p, dict):
+        return ['專案必須是 JSON 物件']
+    errs = []
+    name = p.get('name')
+    if not isinstance(name, str) or not name.strip():
+        errs.append('請先替專案取名')
+    elif not se_core.safe_text(name):
+        errs.append('專案名稱請用 ASCII（不含 ! " % & < > ^ |）')
+    elif not project_slug(name):
+        errs.append('專案名稱至少要有一個英文字母或數字')
+    elif se_core.WIN_RESERVED_RE.match(project_slug(name)):
+        errs.append('專案名稱與 Windows 保留名稱衝突（CON/NUL/COMx 等）')
+    tasks = p.get('tasks', [])
+    if not isinstance(tasks, list) or not all(isinstance(t, dict) and isinstance(t.get('steps', []), list)
+                                              for t in tasks):
+        errs.append('tasks 必須是任務清單（每個任務的 steps 是清單）')
+    return errs
 
 
 def read_project(fp):
@@ -112,6 +140,23 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):      # keep stdout clean (READY contract)
         pass
 
+    def finish(self):
+        # 送完回應馬上關連線，有些電腦上用戶端會被重設（WinError 10054）。
+        # 先讀掉剩下的資料（含沒讀完的 body），等用戶端自己關閉或逾時，再由伺服器關。
+        # 不能先 shutdown(SHUT_WR)：實測先送 FIN 一樣會被重設（HLK Viewer 1.3.0 同一個修法）。
+        super().finish()
+        try:
+            deadline = time.monotonic() + CLOSE_DRAIN_SEC
+            while True:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                self.connection.settimeout(left)
+                if not self.connection.recv(65536):
+                    break
+        except OSError:
+            pass                             # 逾時或用戶端已斷線
+
     # ---------------- helpers
     def _base_headers(self, status=200, ctype='application/json; charset=utf-8'):
         self.send_response(status)
@@ -119,6 +164,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
         self.send_header('Cache-Control', 'no-store')
+        if self.close_connection:            # 告訴用戶端別再沿用這條連線
+            self.send_header('Connection', 'close')
         return self
 
     def _frame_ancestors(self, extra_csp=''):
@@ -137,11 +184,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != 'HEAD':
             self.wfile.write(body)
 
-    def _send_err(self, code, message, status=400):
+    def _send_err(self, code, message, status=400, detail=None):
         # 錯誤回應後一律關連線: 未讀完的 body 殘留在 keep-alive 連線會錯序
         self.close_connection = True
         self._send_json({'ok': False, 'error': {'code': code, 'message': message,
-                                                'detail': None}}, status)
+                                                'detail': detail}}, status)
 
     def _send_bytes(self, data, ctype, csp=None):
         self._base_headers(200, ctype)
@@ -200,7 +247,10 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get('Content-Length') or 0)
         except ValueError:
             length = 0
-        if length <= 0 or length > MAX_BODY:
+        limit = PACK_MAX_BODY if urlparse(self.path).path in PACK_PATHS else MAX_BODY
+        if length > limit:
+            return self._send_err('TOO_LARGE', '內容太大（上限 %d MB）' % (limit // (1024 * 1024)), 413)
+        if length <= 0:
             return self._send_err('BAD_LENGTH', '內容長度不合法', 400)
         raw = self.rfile.read(length)
         if not self._host_ok():
@@ -375,19 +425,50 @@ class Handler(BaseHTTPRequestHandler):
         return self._send_json({'ok': True, 'result': p})
 
     def _api_project_save(self, body):
+        """儲存專案。半成品也能存（只檢查名稱與基本結構）; 匯出才要求通過完整驗證。
+
+        body: {project, originalName?, overwrite?, renameFrom?}
+          originalName: 編輯器上次開啟/儲存時的名稱（新專案為空）。目標檔案已存在且
+                        不是同一個專案時回 409 NAME_TAKEN, 前端確認後帶 overwrite: true 再送。
+          renameFrom:   重新命名時的舊名稱; 存好新檔後刪掉舊檔（檔名不同時）。"""
         p = body.get('project')
+        errs = basic_project_errors(p)
+        if errs:
+            return self._send_err('INVALID_PROJECT', '；'.join(errs))
+        try:
+            fp = project_file(p['name'])
+        except ValueError as exc:
+            return self._send_err('BAD_NAME', str(exc))
+        same = lambda a, b: bool(a) and bool(b) and project_slug(a).lower() == project_slug(b).lower()
+        orig = str(body.get('originalName') or '')
+        rename_from = str(body.get('renameFrom') or '')
         with STATE_LOCK:
-            errs = se_core.validate_project(p, blocks_by_id())
-            if errs:
-                return self._send_err('INVALID_PROJECT', '；'.join(errs))
-            try:
-                fp = project_file(p['name'])
-            except ValueError as exc:
-                return self._send_err('BAD_NAME', str(exc))
+            if os.path.isfile(fp) and body.get('overwrite') is not True \
+                    and not same(orig, p['name']):
+                try:
+                    old = read_project(fp)
+                except (OSError, ValueError):
+                    old = {}
+                return self._send_err('NAME_TAKEN', '已經有專案存成 %s' % os.path.basename(fp), 409,
+                                      detail={'name': old.get('name', ''), 'file': os.path.basename(fp),
+                                              'tasks': len(old.get('tasks') or []),
+                                              'updated': _fmt_mtime(fp)})
             os.makedirs(os.path.dirname(fp), exist_ok=True)
             _write_json(fp, p)
+            # 改名（renameFrom）或同一個專案只改大小寫: 清掉舊檔; 另存新檔不動原檔
+            olds = [rename_from] if rename_from else ([orig] if same(orig, p['name']) else [])
+            for prev in olds:
+                try:
+                    old_fp = project_file(prev)
+                    if os.path.isfile(old_fp) and not os.path.samefile(old_fp, fp):
+                        os.remove(old_fp)
+                except (OSError, ValueError):
+                    pass
+            known = blocks_by_id()
+            issues = se_core.validate_project_detailed(p, known, known)
         return self._send_json({'ok': True, 'result': {'name': p['name'],
-                                                       'file': os.path.basename(fp)}})
+                                                       'file': os.path.basename(fp),
+                                                       'issues': len(issues)}})
 
     def _api_project_delete(self, body):
         try:
@@ -403,15 +484,17 @@ class Handler(BaseHTTPRequestHandler):
     # ---------------- validate/export
     def _api_validate(self, body):
         with STATE_LOCK:
-            errs = se_core.validate_project(body.get('project'), blocks_by_id())
-        return self._send_json({'ok': True, 'result': {'errors': errs}})
+            known = blocks_by_id()
+            issues = se_core.validate_project_detailed(body.get('project'), known, known)
+        return self._send_json({'ok': True, 'result': {
+            'errors': [x['message'] for x in issues], 'issues': issues}})
 
     def _api_export(self, body):
         p = body.get('project')
         gui = str(body.get('format') or '').lower() == 'gui'
         with STATE_LOCK:
             known = blocks_by_id()
-            errs = se_core.validate_project(p, known)
+            errs = se_core.validate_project(p, known, known)
             if errs:
                 return self._send_err('INVALID_PROJECT', '；'.join(errs))
             try:

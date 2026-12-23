@@ -163,6 +163,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Type', ctype)
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
+        # 請瀏覽器給這個 origin 獨立的執行緒：工具之間、工具和 Hub 不會互相拖慢
+        self.send_header('Origin-Agent-Cluster', '?1')
         self.send_header('Cache-Control', 'no-store')
         if self.close_connection:            # 告訴用戶端別再沿用這條連線
             self.send_header('Connection', 'close')
